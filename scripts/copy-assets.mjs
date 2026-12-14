@@ -13,4 +13,5 @@ for (const v of ['tesseract-core-lstm', 'tesseract-core-simd-lstm', 'tesseract-c
 }
 copy(`${nm}/@tesseract.js-data/ara/4.0.0_best_int/ara.traineddata.gz`, 'public/ocr/lang/ara.traineddata.gz')
 copy(`${nm}/@tesseract.js-data/eng/4.0.0_best_int/eng.traineddata.gz`, 'public/ocr/lang/eng.traineddata.gz')
+copy(`${nm}/@tesseract.js-data/fas/4.0.0_best_int/fas.traineddata.gz`, 'public/ocr/lang/fas.traineddata.gz')
 console.log('offline assets copied')

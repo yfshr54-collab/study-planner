@@ -5,7 +5,10 @@ import { Camera, ImagePlus, Plus, ScanText, Trash2, WifiOff } from 'lucide-react
 import { db, uid, alive, type Exam, type ExamDifficulty } from '../db/db'
 import { Button, Card, Input, Modal, PageHeader, ProgressBar, Select, cx, toast } from '../components/ui'
 import { fmtDate, num, timeLabel } from '../lib/dates'
-import { parseExamText, rowsFromWords, type OcrWord } from '../lib/examParse'
+import { type OcrWord, type ParsedTable } from '../lib/examParse'
+import { binarize, contentBox, toGray, type Rect } from '../lib/ocrGrid'
+import { readTimetable, type Recognize } from '../lib/ocrRead'
+import type Tesseract from 'tesseract.js'
 import { DEFAULT_HOURS, DIFFICULTY_LABEL } from '../lib/exams'
 
 interface Row {
@@ -25,83 +28,103 @@ const STATUS_AR: Record<string, string> = {
   'loading language traineddata': 'تحميل بيانات اللغة',
   'loading language traineddata (from cache)': 'تحميل بيانات اللغة',
   'initializing api': 'تجهيز القراءة',
-  'recognizing text': 'قراءة النص',
+  reading: 'قراءة الجدول',
 }
 
-/** Scales to try, best guess first: big phone photos are shrunk, small screenshots enlarged a little (too large text hurts OCR). */
-function scalesFor(long: number): number[] {
-  const first = long > 2200 ? 2000 / long : long < 1000 ? Math.min(1.5, 1400 / long) : 1
-  const second = long > 2200 ? 1300 / long : first === 1 ? (long > 1500 ? 0.65 : 1.4) : 1
-  return [first, second]
-}
-
-/** Grayscale + gentle contrast stretch at the given scale. */
-async function prepare(bmp: ImageBitmap, scale: number): Promise<HTMLCanvasElement> {
-  const w = Math.round(bmp.width * scale)
-  const h = Math.round(bmp.height * scale)
-  const c = document.createElement('canvas')
-  c.width = w
-  c.height = h
-  const ctx = c.getContext('2d', { willReadFrequently: true })!
-  ctx.imageSmoothingQuality = 'high'
-  ctx.drawImage(bmp, 0, 0, w, h)
-  const img = ctx.getImageData(0, 0, w, h)
-  const d = img.data
-  const hist = new Uint32Array(256)
-  for (let i = 0; i < d.length; i += 4) {
-    const g = (d[i] * 299 + d[i + 1] * 587 + d[i + 2] * 114) / 1000
-    d[i] = g
-    hist[g | 0]++
+/** Decode, crop dark margins, scale so the content is ~1800px wide, binarize. */
+async function prepareInk(file: File) {
+  const bmp = await createImageBitmap(file)
+  try {
+    // working copy to find the content (screenshots of photos have black bars)
+    const ws = Math.min(1, 1600 / Math.max(bmp.width, bmp.height))
+    const c0 = document.createElement('canvas')
+    c0.width = Math.max(1, Math.round(bmp.width * ws))
+    c0.height = Math.max(1, Math.round(bmp.height * ws))
+    const x0 = c0.getContext('2d', { willReadFrequently: true })!
+    x0.drawImage(bmp, 0, 0, c0.width, c0.height)
+    const g0 = toGray(x0.getImageData(0, 0, c0.width, c0.height).data, c0.width, c0.height)
+    const box = contentBox(g0, c0.width, c0.height)
+    const src = { x: box.x / ws, y: box.y / ws, w: box.w / ws, h: box.h / ws }
+    const scale = Math.min(2.5, Math.max(0.4, 1800 / Math.max(src.w, src.h * 0.8)))
+    const w = Math.round(src.w * scale)
+    const h = Math.round(src.h * scale)
+    const c = document.createElement('canvas')
+    c.width = w
+    c.height = h
+    const ctx = c.getContext('2d', { willReadFrequently: true })!
+    ctx.imageSmoothingQuality = 'high'
+    ctx.fillStyle = '#fff'
+    ctx.fillRect(0, 0, w, h)
+    ctx.drawImage(bmp, src.x, src.y, src.w, src.h, 0, 0, w, h)
+    const gray = toGray(ctx.getImageData(0, 0, w, h).data, w, h)
+    return { ink: binarize(gray, w, h, 31, 12), width: w, height: h }
+  } finally {
+    bmp.close?.()
   }
-  // stretch between the 2nd and 98th percentile
-  const n = w * h
-  let lo = 0, hi = 255, acc = 0
-  for (let v = 0; v < 256; v++) { acc += hist[v]; if (acc > n * 0.02) { lo = v; break } }
-  acc = 0
-  for (let v = 255; v >= 0; v--) { acc += hist[v]; if (acc > n * 0.02) { hi = v; break } }
-  // gentle: never turn a clean screenshot into a hard black/white image
-  lo = Math.min(lo, 90)
-  hi = Math.max(hi, 170)
-  const span = Math.max(1, hi - lo)
-  for (let i = 0; i < d.length; i += 4) {
-    const v = Math.max(0, Math.min(255, ((d[i] - lo) * 255) / span))
-    d[i] = d[i + 1] = d[i + 2] = v
+}
+
+/** Black-on-white canvas of the whole page or of one cell (with a white margin: OCR reads edges badly). */
+function inkCanvas(ink: Uint8Array, W: number, H: number, r: Rect | null, pad = 12) {
+  const rr = r || { x: 0, y: 0, w: W, h: H }
+  const p = r ? pad : 0
+  const c = document.createElement('canvas')
+  c.width = rr.w + 2 * p
+  c.height = rr.h + 2 * p
+  const ctx = c.getContext('2d')!
+  const img = ctx.createImageData(c.width, c.height)
+  img.data.fill(255)
+  for (let y = 0; y < rr.h; y++) {
+    for (let x = 0; x < rr.w; x++) {
+      if (!ink[(rr.y + y) * W + rr.x + x]) continue
+      const i = ((y + p) * c.width + x + p) * 4
+      img.data[i] = img.data[i + 1] = img.data[i + 2] = 0
+    }
   }
   ctx.putImageData(img, 0, 0)
   return c
 }
 
-/** OCR the image; when the first pass finds fewer than two dated rows, a second pass at another scale; the better one wins. */
-async function runOcr(file: File, onProgress: (status: string, p: number) => void): Promise<string> {
-  const bmp = await createImageBitmap(file)
+/**
+ * OCR on the device: Arabic+English for the names, Persian for ٠١٢٣ digits (it reads them far better),
+ * cell by cell for ruled tables. Engine files come from ./ocr (cached after the first use).
+ */
+async function runOcr(file: File, onProgress: (status: string, p: number) => void) {
   const { createWorker } = await import('tesseract.js')
   const base = (p: string) => new URL(p, document.baseURI).href
-  const worker = await createWorker(['ara', 'eng'], 1, {
+  let reading = false
+  const opts = {
     workerPath: base('./ocr/worker.min.js'),
     corePath: base('./ocr/core/'),
     langPath: base('./ocr/lang'),
     gzip: true,
     workerBlobURL: false,
-    logger: (m: { status: string; progress: number }) => onProgress(m.status, m.progress),
-  })
-  // PSM 3 = automatic layout; 11 = sparse text (scattered table cells). tesseract.js defaults to 6 (one block), which misses tables.
-  const once = async (scale: number, psm: '3' | '11') => {
-    await worker.setParameters({ tessedit_pageseg_mode: psm as never })
-    const { data } = await worker.recognize(await prepare(bmp, scale), {}, { text: true, blocks: true })
-    const words: OcrWord[] = (data.blocks || []).flatMap((b) => b.paragraphs.flatMap((p) => p.lines.flatMap((l) => l.words)))
-    // rows rebuilt from word positions keep each table row on one line
-    return words.length ? rowsFromWords(words) : data.text
+    logger: (m: { status: string; progress: number }) => { if (!reading) onProgress(m.status, m.progress) },
   }
-  const dated = (t: string) => parseExamText(t).filter((r) => r.date).length
+  const prep = prepareInk(file)
+  const main = await createWorker(['ara', 'eng'], 1, opts)
+  const digits = await createWorker(['fas'], 1, opts)
+  const engine = (w: Tesseract.Worker): Recognize => {
+    let psm = ''
+    return async (img, p) => {
+      if (p !== psm) { await w.setParameters({ tessedit_pageseg_mode: p as never }); psm = p }
+      const { data } = await w.recognize(img as HTMLCanvasElement, {}, { text: true, blocks: true })
+      const words: OcrWord[] = (data.blocks || []).flatMap((b) => b.paragraphs.flatMap((pp) => pp.lines.flatMap((l) => l.words)))
+      return { text: data.text, words }
+    }
+  }
   try {
-    const [s1, s2] = scalesFor(Math.max(bmp.width, bmp.height))
-    const a = await once(s1, '3')
-    if (dated(a) >= 2) return a
-    const b = await once(s2, '11')
-    return dated(b) > dated(a) ? b : a
+    const { ink, width, height } = await prep
+    reading = true
+    onProgress('reading', 0)
+    return await readTimetable({
+      ink, width, height,
+      main: engine(main),
+      digits: engine(digits),
+      makeImage: (r) => inkCanvas(ink, width, height, r),
+      onProgress: (d, t) => onProgress('reading', d / t),
+    })
   } finally {
-    bmp.close?.()
-    await worker.terminate()
+    await Promise.all([main.terminate(), digits.terminate()])
   }
 }
 
@@ -114,6 +137,8 @@ export default function ExamImport() {
   const [busy, setBusy] = useState(false)
   const [prog, setProg] = useState<{ status: string; p: number } | null>(null)
   const [text, setText] = useState<string | null>(null)
+  const [table, setTable] = useState<ParsedTable | null>(null)
+  const [col, setCol] = useState<number | 'all'>(0)
   const [rows, setRows] = useState<Row[]>([])
   const [confirmOpen, setConfirmOpen] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -128,8 +153,24 @@ export default function ExamImport() {
     setFile(f)
     setPreview(URL.createObjectURL(f))
     setText(null)
+    setTable(null)
     setRows([])
     setError(null)
+  }
+
+  /** Review rows for one column of subjects (a department), or all of them. */
+  const rowsFor = (t: ParsedTable, c: number | 'all'): Row[] => {
+    const make = (title: string, date: string, time: string, source: string): Row => {
+      const dup = isDup(title, date)
+      return { key: uid(), include: !!date && !!title && !dup, title, date, time, difficulty: 2, source, duplicate: dup }
+    }
+    if (c === 'all') return t.rows.flatMap((r) => r.cols.filter(Boolean).map((name) => make(name, r.date, r.time, r.source)))
+    return t.rows.map((r) => make(r.cols[c] || '', r.date, r.time, r.source))
+  }
+  const chooseCol = (c: number | 'all') => {
+    if (!table) return
+    setCol(c)
+    setRows(rowsFor(table, c))
   }
 
   const isDup = (title: string, date: string) => !!existing?.some((e) => e.date === date && e.title.trim() === title.trim())
@@ -140,11 +181,12 @@ export default function ExamImport() {
     setError(null)
     setProg({ status: 'loading tesseract core', p: 0 })
     try {
-      const raw = await runOcr(file, (status, p) => setProg({ status, p }))
+      const { table: t, text: raw } = await runOcr(file, (status, p) => setProg({ status, p }))
       setText(raw)
-      const parsed = parseExamText(raw)
-      setRows(parsed.map((r) => ({ key: uid(), include: !!r.date && !isDup(r.title, r.date), title: r.title, date: r.date, time: r.time, difficulty: 2, source: r.source, duplicate: isDup(r.title, r.date) })))
-      if (!parsed.length) toast('لم أتعرف على امتحانات؛ أضفها يدويًا أو جرّب صورة أوضح')
+      setTable(t)
+      setCol(0)
+      setRows(rowsFor(t, 0))
+      if (!t.rows.length) toast('لم أتعرف على امتحانات؛ أضفها يدويًا أو جرّب صورة أوضح')
     } catch (e) {
       console.error(e)
       setError(navigator.onLine ? 'تعذّرت قراءة الصورة. جرّب صورة أخرى.' : 'محرك القراءة يحتاج اتصالًا بالإنترنت في أول استخدام فقط لتنزيله، ثم يعمل دون إنترنت.')
@@ -208,13 +250,35 @@ export default function ExamImport() {
             <li>صوّر الجدول مستقيمًا وفي إضاءة جيدة، وقرّب حتى يملأ الصورة.</li>
             <li>لقطة الشاشة (Screenshot) لجدول منشور تعطي أفضل نتيجة.</li>
             <li>ستراجع كل البيانات وتعدّلها قبل الحفظ؛ لا يُحفظ شيء دون تأكيدك.</li>
-            <li>في أول استخدام يُنزَّل محرك القراءة (نحو ٨ م.ب) مرة واحدة، ثم يعمل دون إنترنت.</li>
+            <li>لو صوّرت من شاشة فيها حواف سوداء، لا مشكلة؛ تُقص تلقائيًا.</li>
+            <li>في أول استخدام يُنزَّل محرك القراءة (نحو ٩ م.ب) مرة واحدة، ثم يعمل دون إنترنت. القراءة نفسها قد تستغرق نصف دقيقة على الهاتف.</li>
           </ul>
         </Card>
       )}
 
       {text !== null && (
         <>
+          {table && table.columns.length >= 2 && (
+            <Card className="mt-5 !p-3">
+              <div className="mb-1 font-semibold">في الجدول {num(table.columns.length)} أعمدة للمواد</div>
+              <p className="mb-2 text-sm text-stone-500">غالبًا لكل شعبة أو قسم عمود. اختر عمودك:</p>
+              <div className="space-y-1.5">
+                {table.columns.map((c, i) => (
+                  <button key={i} type="button" onClick={() => chooseCol(i)} className={cx('flex w-full items-center gap-2 rounded-xl px-3 py-2 text-start ring-1', col === i ? 'bg-brand-50 ring-brand-500 dark:bg-brand-900/40' : 'ring-stone-200 dark:ring-white/10')}>
+                    <span className={cx('h-4 w-4 shrink-0 rounded-full border-2', col === i ? 'border-brand-600 bg-brand-600' : 'border-stone-300')} />
+                    <span className="min-w-0 flex-1">
+                      <span className="block font-medium">{c.label || `العمود ${num(i + 1)}`}</span>
+                      {c.sample && <span className="block truncate text-xs text-stone-500">مثل: {c.sample}</span>}
+                    </span>
+                  </button>
+                ))}
+                <button type="button" onClick={() => chooseCol('all')} className={cx('flex w-full items-center gap-2 rounded-xl px-3 py-2 text-start ring-1', col === 'all' ? 'bg-brand-50 ring-brand-500 dark:bg-brand-900/40' : 'ring-stone-200 dark:ring-white/10')}>
+                  <span className={cx('h-4 w-4 shrink-0 rounded-full border-2', col === 'all' ? 'border-brand-600 bg-brand-600' : 'border-stone-300')} />
+                  <span className="font-medium">كل الأعمدة</span>
+                </button>
+              </div>
+            </Card>
+          )}
           <div className="mb-2 mt-5 flex items-center justify-between">
             <h2 className="font-semibold">راجع البيانات المستخرجة</h2>
             <span className="text-xs text-stone-500">{num(chosen.length)} محدد</span>
