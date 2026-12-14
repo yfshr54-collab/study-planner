@@ -1,0 +1,43 @@
+@import "tailwindcss";
+@import "@fontsource/ibm-plex-sans-arabic/400.css";
+@import "@fontsource/ibm-plex-sans-arabic/500.css";
+@import "@fontsource/ibm-plex-sans-arabic/600.css";
+@import "@fontsource/ibm-plex-sans-arabic/700.css";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --font-sans: 'IBM Plex Sans Arabic', system-ui, sans-serif;
+  --color-brand-50: #eef6f3;
+  --color-brand-100: #d5e9e2;
+  --color-brand-200: #acd3c6;
+  --color-brand-300: #7db7a6;
+  --color-brand-400: #4f9584;
+  --color-brand-500: #3a7f6f;
+  --color-brand-600: #2f6f62;
+  --color-brand-700: #285a50;
+  --color-brand-800: #224841;
+  --color-brand-900: #1c3a35;
+  --color-sand-50: #faf9f5;
+  --color-sand-100: #f4f2ec;
+  --color-sand-200: #e8e4da;
+  --color-sand-300: #d7d1c3;
+  --color-ink-800: #1e2422;
+  --color-ink-900: #151918;
+}
+
+html, body, #root { min-height: 100%; }
+body {
+  @apply bg-sand-100 text-stone-800 antialiased dark:bg-ink-900 dark:text-stone-100;
+  -webkit-tap-highlight-color: transparent;
+  overscroll-behavior-y: none;
+}
+input, textarea, select, button { font: inherit; }
+.tabular { font-variant-numeric: tabular-nums; }
+.safe-bottom { padding-bottom: env(safe-area-inset-bottom); }
+.scroll-thin::-webkit-scrollbar { height: 6px; width: 6px; }
+.scroll-thin::-webkit-scrollbar-thumb { background: #0002; border-radius: 4px; }
+@keyframes sheet-in { from { transform: translateY(24px); opacity: 0 } to { transform: none; opacity: 1 } }
+.animate-sheet { animation: sheet-in .18s ease-out; }
+:root { --c-actual: #1f8a70; --c-planned: #d08c2c; }
+.dark { --c-actual: #3fae92; --c-planned: #c98a2e; }
