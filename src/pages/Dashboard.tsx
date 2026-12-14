@@ -12,6 +12,7 @@ import { openStart } from '../lib/ui-store'
 import { dueReviews } from '../lib/reviews'
 import PlannedActions from '../components/PlannedActions'
 import { downloadBackup } from '../lib/backup'
+import ExamsCard from '../components/ExamsCard'
 
 function motivation(cur: number, weekMin: number, lastWeekMin: number, todayMin: number) {
   if (todayMin > 0 && cur >= 7) return `${num(cur)} أيام متتالية من الالتزام. استمر بنفس الهدوء.`
@@ -158,6 +159,8 @@ export default function Dashboard() {
           <ChevronLeft size={20} className="text-stone-400" />
         </Card>
       </Link>
+
+      <ExamsCard />
 
       <SectionTitle action={<Link to="/stats" className="text-sm text-brand-700 dark:text-brand-300">التقارير</Link>}>الملخص</SectionTitle>
       <div className="grid grid-cols-3 gap-2">

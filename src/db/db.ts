@@ -145,6 +145,37 @@ export interface Reflection {
   improve: string
 }
 
+export type ExamDifficulty = 1 | 2 | 3
+
+export interface Exam {
+  id: string
+  title: string
+  subjectId: string | null // optional link to an existing subject
+  date: string // YYYY-MM-DD
+  time: string | null // HH:MM
+  difficulty: ExamDifficulty
+  hours: number // study hours needed (estimate, editable)
+  readiness: number // 0..100 already prepared
+  notes: string
+  createdAt: number
+  deletedAt?: number | null
+}
+
+export type ExamTaskStatus = 'todo' | 'done' | 'skipped'
+
+export interface ExamTask {
+  id: string
+  examId: string
+  date: string
+  start: string // HH:MM
+  minutes: number
+  kind: 'study' | 'final'
+  status: ExamTaskStatus
+  manual: 0 | 1 // added or edited by hand: kept when the plan is redistributed
+  doneAt?: number | null
+  note?: string
+}
+
 export interface KV {
   key: string
   value: unknown
@@ -165,6 +196,8 @@ export class PlannerDB extends Dexie {
   goals!: Table<Goal, string>
   reflections!: Table<Reflection, string>
   kv!: Table<KV, string>
+  exams!: Table<Exam, string>
+  examTasks!: Table<ExamTask, string>
 
   constructor() {
     super('learning-planner')
@@ -185,6 +218,11 @@ export class PlannerDB extends Dexie {
       reflections: 'week',
       kv: 'key',
     })
+    // v2: exam timetable + exam study plan (additive only; v1 data untouched)
+    this.version(2).stores({
+      exams: 'id, date, subjectId',
+      examTasks: 'id, examId, date, status',
+    })
   }
 }
 
@@ -194,6 +232,7 @@ export const db = new PlannerDB()
 export const DATA_TABLES = [
   'subjects', 'units', 'lessons', 'folders', 'files', 'rules', 'planned',
   'sessions', 'reviews', 'dayMarks', 'goals', 'reflections', 'kv',
+  'exams', 'examTasks',
 ] as const
 
 export const uid = () =>

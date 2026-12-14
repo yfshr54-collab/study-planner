@@ -1,5 +1,5 @@
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
-import { BarChart3, BookOpen, CalendarDays, Flame, FolderOpen, Home, Menu, Play, RotateCcw, Search, Settings, Target, Pause } from 'lucide-react'
+import { BarChart3, BookOpen, CalendarDays, Flame, FolderOpen, Home, Menu, Play, RotateCcw, Search, Settings, Target, Pause, NotebookPen } from 'lucide-react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from '../db/db'
 import { cx } from './ui'
@@ -17,6 +17,7 @@ const MAIN = [
 ]
 export const MORE = [
   { to: '/reviews', label: 'مراجعة اليوم', icon: RotateCcw },
+  { to: '/exams', label: 'الامتحانات', icon: NotebookPen },
   { to: '/streak', label: 'الالتزام', icon: Flame },
   { to: '/stats', label: 'الإحصائيات', icon: BarChart3 },
   { to: '/goals', label: 'الأهداف', icon: Target },

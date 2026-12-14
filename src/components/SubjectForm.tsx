@@ -125,7 +125,7 @@ export default function SubjectForm({ open, onClose, subject, onCreated }: { ope
             </div>
           )}
           {!subject && tpl === null && (
-            <Field label="نوع الدروس الغالب">
+            <Field group label="نوع الدروس الغالب">
               <Chips options={[{ value: 'understand' as LessonType, label: 'فهم' }, { value: 'memorize' as LessonType, label: 'حفظ' }, { value: 'practice' as LessonType, label: 'تطبيق' }]} value={lessonType} onChange={setLessonType} />
             </Field>
           )}

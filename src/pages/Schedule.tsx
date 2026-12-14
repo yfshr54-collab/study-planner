@@ -248,7 +248,7 @@ function RuleModal({ state, subjects, onClose }: { state: { rule?: ScheduleRule;
   return (
     <Modal open onClose={onClose} title={`${subj?.icon || ''} ${r ? 'تعديل موعد' : 'موعد جديد'} — ${subj?.name || ''}`}
       footer={<>{r && <Button variant="danger" onClick={async () => { await deleteRule(r.id); onClose() }}><Trash2 size={16} /></Button>}<Button className="flex-1" onClick={save}>حفظ</Button></>}>
-      <Field label={r ? 'اليوم' : 'الأيام'}>
+      <Field group label={r ? 'اليوم' : 'الأيام'}>
         <Chips multi={!r} options={orderedWeekdays().map((d) => ({ value: d, label: WEEKDAYS_SHORT[d] }))} value={r ? days[0] : days} onChange={(d) => setDays(r ? [d] : days.includes(d) ? days.filter((x) => x !== d) : [...days, d])} />
       </Field>
       <div className="grid grid-cols-2 gap-3">

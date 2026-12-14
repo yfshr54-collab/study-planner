@@ -79,7 +79,7 @@ export default function Settings() {
           <Field label="الهدف الأسبوعي (ساعات)"><Input type="number" min={1} value={st.weeklyGoalHours} onChange={(e) => set({ weeklyGoalHours: +e.target.value || 1 })} /></Field>
           <Field label="أقل مدة ليُحتسب اليوم (دقيقة)"><Input type="number" min={1} value={st.minMinutesForStreak} onChange={(e) => set({ minMinutesForStreak: +e.target.value || 1 })} /></Field>
         </div>
-        <Field label="أيام الراحة الأسبوعية" hint="لا تكسر سلسلة الالتزام إذا لم تذاكر فيها">
+        <Field group label="أيام الراحة الأسبوعية" hint="لا تكسر سلسلة الالتزام إذا لم تذاكر فيها">
           <Chips multi options={[6, 0, 1, 2, 3, 4, 5].map((d) => ({ value: d, label: WEEKDAYS_SHORT[d] }))} value={st.restWeekdays} onChange={(d) => set({ restWeekdays: st.restWeekdays.includes(d) ? st.restWeekdays.filter((x) => x !== d) : [...st.restWeekdays, d] })} />
         </Field>
         <div className="grid grid-cols-3 gap-2">

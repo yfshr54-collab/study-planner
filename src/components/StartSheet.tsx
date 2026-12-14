@@ -143,7 +143,7 @@ export default function StartSheet() {
             ))}
           </div>
           {mode === 'focus' && (
-            <Field label="مدة الجولة">
+            <Field group label="مدة الجولة">
               <Chips options={[25, 45, 60].map((v) => ({ value: v, label: `${num(v)} دقيقة` }))} value={mins} onChange={setMins} />
             </Field>
           )}

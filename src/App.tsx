@@ -16,11 +16,13 @@ import Search from './pages/Search'
 import Settings from './pages/Settings'
 import Trash from './pages/Trash'
 import More from './pages/More'
+import Exams from './pages/Exams'
 import { useSettings } from './lib/settings'
 import { tick } from './lib/timer'
 import { checkReminders } from './lib/notify'
 
 const FileViewer = lazy(() => import('./pages/FileViewer'))
+const ExamImport = lazy(() => import('./pages/ExamImport'))
 
 function useTheme() {
   const { theme } = useSettings()
@@ -66,6 +68,8 @@ export default function App() {
           <Route path="/settings" element={<Settings />} />
           <Route path="/trash" element={<Trash />} />
           <Route path="/more" element={<More />} />
+          <Route path="/exams" element={<Exams />} />
+          <Route path="/exams/import" element={<Suspense fallback={null}><ExamImport /></Suspense>} />
           <Route path="/file/:id" element={<Suspense fallback={<div className="fixed inset-0 bg-stone-800" />}><FileViewer /></Suspense>} />
         </Route>
       </Routes>

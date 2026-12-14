@@ -120,13 +120,15 @@ export function Modal({ open, onClose, title, children, footer, wide }: { open: 
   )
 }
 
-export function Field({ label, children, hint }: { label: string; children: ReactNode; hint?: string }) {
+/** `group`: for buttons/chips. A <label> would forward taps on its text to the first button inside it. */
+export function Field({ label, children, hint, group }: { label: string; children: ReactNode; hint?: string; group?: boolean }) {
+  const Tag = group ? 'div' : 'label'
   return (
-    <label className="mb-3 block">
+    <Tag className="mb-3 block">
       <div className="mb-1 text-sm font-medium text-stone-600 dark:text-stone-300">{label}</div>
       {children}
       {hint && <div className="mt-1 text-xs text-stone-500">{hint}</div>}
-    </label>
+    </Tag>
   )
 }
 
@@ -188,7 +190,7 @@ export function toast(msg: string) {
   if (!el) {
     el = document.createElement('div')
     el.id = 'toast'
-    el.className = 'fixed left-1/2 bottom-24 z-[60] -translate-x-1/2 rounded-xl bg-stone-900/90 px-4 py-2 text-sm text-white shadow-lg transition-opacity md:bottom-8'
+    el.className = 'pointer-events-none fixed left-1/2 bottom-24 z-[60] -translate-x-1/2 rounded-xl bg-stone-900/90 px-4 py-2 text-sm text-white shadow-lg transition-opacity md:bottom-8'
     document.body.appendChild(el)
   }
   el.textContent = msg
